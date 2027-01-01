@@ -1,0 +1,43 @@
+name: Publish update (temporary)
+
+'on':
+  push:
+    branches: [main]
+    paths: ['.github/workflows/publish-update.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: publish-update
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Reassemble, replace and commit
+        shell: bash
+        run: |
+          set -euo pipefail
+          cat publish.tar.gz.part-00 publish.tar.gz.part-01 publish.tar.gz.part-02 > publish.tar.gz
+          echo "Tar file count:"
+          tar -tzf publish.tar.gz | grep -v '/$' | wc -l
+          test "$(tar -tzf publish.tar.gz | grep -v '/$' | wc -l)" -eq 443
+          tar -tzf publish.tar.gz | grep -E '^(index\.html|icon-512\.png|icon-180\.png|assets/)' | head -20
+          rm -rf assets index.html icon-512.png icon-180.png
+          tar -xzf publish.tar.gz -C .
+          rm -f publish.tar.gz.part-00 publish.tar.gz.part-01 publish.tar.gz.part-02 publish.tar.gz .github/workflows/publish-update.yml
+          rmdir .github/workflows .github 2>/dev/null || true
+          echo "Final file count:"
+          find . -type f -not -path './.git/*' | wc -l
+          test "$(find . -type f -not -path './.git/*' | wc -l)" -eq 443
+          ls -la
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git status --short | head -50
+          git commit -m "Publicar atualizacao Desafios Impossiveis Chuq Noia (443 arquivos)"
+          git push origin HEAD:main
