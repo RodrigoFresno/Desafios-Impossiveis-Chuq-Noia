@@ -181,49 +181,81 @@ function goMode(){
 }
 /* tower */
 const sTower=scr('tower');
-const SLOT_Y=[1018,1773,2361,2923,3682,4274,4829,5583,6169,6749,7328,8098,8667,9235,9812]; // green ellipse bottoms in 961x11157 art
+const WIN_Y=[5524.6,4947.15,4379.35,3810.4,3040.55,2462.05,1881.55,1295.3,539.25,-18.75,-607.75,-1362.7,-1924.6,-2513.05,-3268.25]; // window_1..15 y no sprite 1380
+const winTop=i=>Math.round((WIN_Y[i]+3926.55)*0.75)-8;
+let towerLastScroll=null,towerDragMoved=false;
 function goTower(){
   sTower.innerHTML='';sTower.style.background='linear-gradient(#f7e8a0,#aee3f5 35%,#7ec8e8 70%,#d9b380)';show('tower');playMusic('choose');updateHud(true);
   const sc=document.createElement('div');
-  sc.style.cssText='position:absolute;inset:0;overflow-y:auto;overflow-x:hidden;touch-action:pan-y;-webkit-overflow-scrolling:touch;-webkit-mask-image:linear-gradient(transparent 0,#000 128px,#000 calc(100% - 128px),transparent);mask-image:linear-gradient(transparent 0,#000 128px,#000 calc(100% - 128px),transparent)';
+  sc.id='tower-scroll';
+  sc.style.cssText='position:absolute;inset:0;overflow-y:auto;overflow-x:hidden;touch-action:none;scrollbar-width:none;-webkit-mask-image:linear-gradient(transparent 0,#000 128px,#000 calc(100% - 128px),transparent);mask-image:linear-gradient(transparent 0,#000 128px,#000 calc(100% - 128px),transparent)';
   const padTop=TOP+24,padBot=150;
   const topSpacer=document.createElement('div');topSpacer.style.height=padTop+'px';sc.appendChild(topSpacer);
-  const inner=document.createElement('div');const H=Math.round(720*11157/961);
-  inner.style.cssText=`position:relative;width:720px;height:${H}px;background:url(assets/img/torre-full.jpg?v=4) 0 0/720px ${H}px no-repeat`;
+  const inner=document.createElement('div');const H=8369;
+  inner.style.cssText=`position:relative;width:720px;height:${H}px;background:url(assets/img/torre-limpa.jpg?v=6) 0 0/720px ${H}px no-repeat`;
   sc.appendChild(inner);
   const botSpacer=document.createElement('div');botSpacer.style.height=padBot+'px';sc.appendChild(botSpacer);
   sTower.appendChild(sc);
-  const k=720/961;
+  // placa "Mais Desafios em Breve?" no topo (sprite 1243)
+  img(inner,'torre-breve.webp',210,196,388);
   GAMES.forEach((g,i)=>{
-    const yBottom=SLOT_Y[14-i]*k; // first game at bottom
-    // janela COMPLETA original (window_296 frame id+1: portinholas, moldura de pedra,
-    // cena no arco, peitoril, selo) na geometria da mascara do arco (245x292 logico);
-    // travada = frame 1 porta fechada com cadeado, como no original
+    const yT=winTop(i);
     const open=towerOpen(g,i);
     const firstTime=open&&!S.viewed[g.id];
-    const w=btnImg(inner,open?`janela-${g.id}.webp`:'janela-fechada.webp',209,yBottom-302,306,()=>{
+    // janela original window_510 frame id+1 (aberta) / frame 1 (fechada) sobre o fundo
+    // limpo dos tiles, na geometria do sprite 1380: sem textura duplicada por baixo
+    const w=img(inner,open?`janela-full-${g.id}.webp`:'janela-fechada-full.webp',202,yT,324,'btn');
+    w.style.height='314px';w.style.zIndex=2;w.style.pointerEvents='auto';
+    w.addEventListener('pointerup',()=>{
+      if(towerDragMoved)return;
       if(!open)return arregoPopup(g,i);
-      if(firstTime){S.viewed[g.id]=1;save();sfx('sounds/sfx_unlock_01.mp3');sfx('sounds/sfx_window_open.mp3');}
+      click();
+      if(firstTime){S.viewed[g.id]=1;save();suppressClick=true;sfx('sounds/sfx_unlock_01.mp3');sfx('sounds/sfx_window_open.mp3');}
       startGame(1,g);});
-    if(firstTime)w.addEventListener('pointerdown',()=>{suppressClick=true;},{capture:true});
-    w.style.height='302px';w.style.zIndex=2;
+    img(inner,'torre-ranking.webp',502,yT+68,119).style.zIndex=2;
+    if(!open)img(inner,'torre-locker.webp',258,yT+36,245).style.zIndex=3;
     const ev=S.eval[g.id]||0;
-    // tWindowNumber original: numero da janela no selo do topo
     const badge=document.createElement('div');
-    badge.style.cssText=`position:absolute;left:332px;top:${yBottom-300}px;width:60px;height:40px;color:#fff;font-size:27px;display:flex;align-items:center;justify-content:center;text-shadow:2px 2px 0 #000;z-index:3;pointer-events:none`;
+    badge.style.cssText=`position:absolute;left:330px;top:${yT+4}px;width:56px;height:40px;color:#fff;font-size:27px;display:flex;align-items:center;justify-content:center;text-shadow:2px 2px 0 #000;z-index:3;pointer-events:none`;
     badge.textContent=String(i+1).padStart(2,'0');inner.appendChild(badge);
-    // placa unica cobrindo inteira a placa baked FRANGOTE 99999
     const plate=document.createElement('div');
-    plate.style.cssText=`position:absolute;left:165px;top:${yBottom-4}px;width:390px;height:118px;background:#e9dec3;border:5px solid #8a7a55;border-radius:14px;box-shadow:0 5px 0 rgba(0,0,0,.35);z-index:2;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px`;
-    const req=!open?`<span style="color:#c00">${T('BLOQUEADO','LOCKED')}</span> · <img src="assets/img/testosterona.webp" style="width:36px;display:inline-block;vertical-align:-8px"> ${g.testo} · JOINHAS ${g.chuq}`
-      :ev?('★'.repeat(Math.min(8,ev))+(ev>=8?' · JOINHA!':'')):`<img src="assets/img/testosterona.webp" style="width:36px;display:inline-block;vertical-align:-8px"> ${g.testo} &nbsp;·&nbsp; JOINHAS ${g.chuq}`;
+    plate.style.cssText=`position:absolute;left:165px;top:${yT+318}px;width:390px;height:118px;background:#e9dec3;border:5px solid #8a7a55;border-radius:14px;box-shadow:0 5px 0 rgba(0,0,0,.35);z-index:2;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;pointer-events:none`;
+    const req=!open?`<span style="color:#c00">${T('BLOQUEADO','LOCKED')}</span> \u00b7 <img src="assets/img/testosterona.webp" style="width:36px;display:inline-block;vertical-align:-8px"> ${g.testo} \u00b7 JOINHAS ${g.chuq}`
+      :ev?('\u2605'.repeat(Math.min(8,ev))+(ev>=8?' \u00b7 JOINHA!':'')):`<img src="assets/img/testosterona.webp" style="width:36px;display:inline-block;vertical-align:-8px"> ${g.testo} &nbsp;\u00b7&nbsp; JOINHAS ${g.chuq}`;
     const nm=T(g.name,g.en).toUpperCase();
     plate.innerHTML=`<div style="font-size:${nm.length>14?27:36}px;color:#3a2410;line-height:1;white-space:nowrap">${nm}</div><div style="font-size:22px;color:#7a4d00;line-height:1.15;white-space:nowrap">${req}</div>`;
     inner.appendChild(plate);
   });
-  // abre com Objetos+Duelo inteiros e a janela de cima abaixo do HUD
-  requestAnimationFrame(()=>{sc.scrollTop=padTop+(SLOT_Y[14]*k+114)-(LH-140);});
-  // fixed chrome
+  // arrasto vertical como o original (ChooseGameScreen: threshold, inercia /1.1),
+  // toque na janela so conta sem arrastar
+  let drag=null,inertia=null;
+  const scale=()=>innerWidth/720;
+  sc.addEventListener('pointerdown',e=>{drag={y:e.clientY,top:sc.scrollTop,moved:false,vel:0,lastY:e.clientY,lastT:performance.now()};towerDragMoved=false;
+    if(inertia)cancelAnimationFrame(inertia);});
+  sc.addEventListener('pointermove',e=>{if(!drag)return;
+    const dy=e.clientY-drag.y;
+    if(Math.abs(dy)>14)drag.moved=towerDragMoved=true;
+    if(drag.moved){sc.scrollTop=drag.top-dy/scale();
+      const now=performance.now();drag.vel=(drag.lastY-e.clientY)/scale()/Math.max(1,now-drag.lastT)*16.7;
+      drag.lastY=e.clientY;drag.lastT=now;}});
+  const endDrag=()=>{if(!drag)return;const vel=drag.vel,moved=drag.moved;drag=null;
+    towerLastScroll=sc.scrollTop;
+    if(moved&&Math.abs(vel)>4){let v=vel*2;const step=()=>{sc.scrollTop+=v;towerLastScroll=sc.scrollTop;v/=1.1;
+      if(Math.abs(v)>3&&sc.isConnected)inertia=requestAnimationFrame(step);};inertia=requestAnimationFrame(step);}
+    setTimeout(()=>{towerDragMoved=false;},60);};
+  sc.addEventListener('pointerup',endDrag);sc.addEventListener('pointercancel',endDrag);
+  // entrada: primeira vez pan de 2s da janela 8 pra 1 (TweenLite Power2 easeInOut
+  // do AS3); depois volta onde estava (_lastY)
+  const finalTop=padTop+winTop(0)-(LH-560);
+  requestAnimationFrame(()=>{
+    if(towerLastScroll==null){
+      const from=padTop+winTop(7)-420,t0=performance.now();
+      const step=now=>{const t=Math.min(1,(now-t0)/2000),e=t<.5?2*t*t:1-Math.pow(-2*t+2,2)/2;
+        sc.scrollTop=from+(finalTop-from)*e;
+        if(t<1&&sc.isConnected&&!drag)requestAnimationFrame(step);else towerLastScroll=sc.scrollTop;};
+      requestAnimationFrame(step);
+    }else sc.scrollTop=towerLastScroll;
+  });
   const topBar=document.createElement('div');topBar.style.cssText=`position:absolute;left:0;right:0;top:0;height:${TOP+24}px;background:linear-gradient(rgba(0,0,0,.85),rgba(0,0,0,.55) 72%,transparent);z-index:40;transform:translateZ(0);pointer-events:none`;
   sTower.appendChild(topBar);
   const bar=document.createElement('div');bar.style.cssText=`position:absolute;left:0;right:0;bottom:0;height:118px;background:linear-gradient(transparent,rgba(0,0,0,.75));z-index:40;transform:translateZ(0);pointer-events:none`;
@@ -437,9 +469,9 @@ function startGame(mode,g){
   const ich=img(sPlay,'rv-instr-chuq-seq.webp',95,Math.max(20,pergY-430),530);
   img(sPlay,'rv-instr-pergaminho.webp',20,pergY,680);
   img(sPlay,'rv-instr-tabua.webp',30,tabY,660);
-  const iTop=img(sPlay,`instr-${S.lang}-${g.id}.webp`,80,pergY+58,560);iTop.style.clipPath='inset(0 0 69% 0)';
+  const iTop=img(sPlay,`instr-${S.lang}-${g.id}.webp`,80,pergY+58,560);iTop.style.clipPath='inset(0 0 78% 0)';
   const iStory=img(sPlay,`instr-${S.lang}-${g.id}.webp`,80,tabY+42-333,560);iStory.style.clipPath='inset(67% 0 0 0)';
-  instrAnim(g.id,pergY+185);
+  instrAnim(g.id,pergY+190);
   img(sPlay,'rv-instr-mao-esq.webp',105,pergY-78,270);
   const dedos=img(sPlay,'rv-instr-dedos.webp',335,pergY-74,150);dedos.style.transform='rotate(-24deg)';
   if(mode===2)txt(sPlay,T('VEJA ATÉ ONDE VOCÊ CONSEGUE IR SEM ARREGAR!','SEE HOW FAR YOU CAN GO!'),70,tabY+330,580,36,'#ffb347');
@@ -450,18 +482,25 @@ function startGame(mode,g){
 
 /* animacao interna real da instrucao (spritesheet 10 col, loop 60fps) */
 const INSTR_ANIM={1:[204,315,277],2:[165,366,226],3:[217,362,240],4:[200,314,283],5:[200,97,114],6:[187,314,295],8:[166,483,294],9:[200,391,260],11:[264,510,250],12:[251,296,291],13:[223,377,336],14:[300,778,482],15:[301,358,319]};
-function sheetAnim(file,frames,cw,ch,y){
-  const W=Math.min(560,cw*1.18),H=W*ch/cw,rows=Math.ceil(frames/10);
+function sheetAnim(file,frames,cw,ch,y,maxW=430,maxH=275,xOff=0){
+  // geometria original: animacao contida no pergaminho (celula ~314 no SWF),
+  // nunca esticada sobre a tabua/historinha
+  let W=Math.min(maxW,cw*1.05);let H=W*ch/cw;
+  if(H>maxH){H=maxH;W=H*cw/ch;}
+  const rows=Math.ceil(frames/10);
   const d=document.createElement('div');
-  d.style.cssText=`position:absolute;left:${360-W/2}px;top:${y}px;width:${W}px;height:${H}px;background-image:url(assets/img/${file});background-size:${W*10}px ${H*rows}px;background-repeat:no-repeat;pointer-events:none`;
+  d.style.cssText=`position:absolute;left:${360-W/2+xOff}px;top:${y+(maxH-H)/2}px;width:${W}px;height:${H}px;background-image:url(assets/img/${file});background-size:${W*10}px ${H*rows}px;background-repeat:no-repeat;pointer-events:none`;
   sPlay.appendChild(d);let f=0;
   const iv=setInterval(()=>{if(!d.isConnected){clearInterval(iv);return;}f=(f+1)%frames;
     d.style.backgroundPosition=`${-(f%10)*W}px ${-Math.floor(f/10)*H}px`;},1000/60);
 }
 function instrAnim(id,animY){
-  if(id===7){img(sPlay,'rv-instr-anim-7.webp',150,animY+20,420);return;}
-  if(id===5){img(sPlay,'rv-instr-anim-5-base.webp',85,animY+30,550);sheetAnim('rv-instr-anim-5-sheet.webp',200,97,114,animY+40);return;}
-  if(id===10){sheetAnim('rv-instr-anim-10a-sheet.webp',250,313,105,animY+60);sheetAnim('rv-instr-anim-10b-sheet.webp',250,243,127,animY+60);sheetAnim('rv-instr-anim-10c-sheet.webp',250,259,118,animY+60);return;}
+  if(id===7){img(sPlay,'rv-instr-anim-7.webp',170,animY+30,380);return;}
+  if(id===5){img(sPlay,'rv-instr-anim-5-base.webp',145,animY+60,430);
+    sheetAnim('rv-instr-anim-5-sheet.webp',200,97,114,animY+40,120,150,-130);return;}
+  if(id===10){sheetAnim('rv-instr-anim-10a-sheet.webp',250,313,105,animY+70,340,140);
+    sheetAnim('rv-instr-anim-10b-sheet.webp',250,243,127,animY+70,340,140);
+    sheetAnim('rv-instr-anim-10c-sheet.webp',250,259,118,animY+70,340,140);return;}
   const a=INSTR_ANIM[id];if(a)sheetAnim(`rv-instr-anim-${id}-sheet.webp`,a[0],a[1],a[2],animY);
 }
 async function runSteps(){
