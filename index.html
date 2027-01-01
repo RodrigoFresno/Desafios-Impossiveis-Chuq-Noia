@@ -59,7 +59,7 @@ function fit(){
 }
 addEventListener('resize',fit);
 /* ---------- save ---------- */
-let S={testosterone:0,saldo:0,continues:0,eval:{},best:{},best2:{},sound:true,lang:'pt',premium:false,keys:0,libera:true,unlocked:{},viewed:{}};
+let S={testosterone:0,saldo:0,continues:0,eval:{},best:{},best2:{},sound:true,lang:'pt',premium:false,keys:0,libera:true,unlocked:{},viewed:{},rouletteShown:false};
 try{const r=localStorage.getItem('chuqnoia451')||document.cookie.match(/chuqnoia451=([^;]+)/)?.[1]; if(r){const old=JSON.parse(decodeURIComponent(r)); if(!('libera' in old)){old.premium=false;old.saldo=old.testosterone||0;} S={...S,...old};}}catch(e){}
 if(S.saldo==null)S.saldo=S.testosterone||0;
 const gainTesto=n=>{S.testosterone+=n;S.saldo+=n;};
@@ -99,6 +99,9 @@ let fbToken=0;
 function show(id){document.querySelectorAll('.scr').forEach(e=>e.classList.toggle('on',e.id==='scr-'+id));const t=document.getElementById('toast');if(t)t.style.display='none';fbToken++;const f=document.getElementById('feedback');if(f)f.style.display='none';}
 function img(parent,src,x,y,w,cls=''){const i=document.createElement('img');i.src='assets/img/'+src;i.style.cssText=`position:absolute;left:${x}px;top:${y}px;width:${w}px`;if(cls)i.className=cls;parent.appendChild(i);return i;}
 function btnImg(parent,src,x,y,w,fn){const i=img(parent,src,x,y,w,'btn');i.style.pointerEvents='auto';i.addEventListener('pointerdown',e=>{e.preventDefault();click();fn&&fn();});return i;}
+function btnImgDelay(parent,src,x,y,w,fn){const i=img(parent,src,x,y,w,'btn');i.style.pointerEvents='auto';
+  i.addEventListener('pointerdown',e=>{e.preventDefault();click();i.style.transform='scale(.94)';
+    setTimeout(()=>{i.style.transform='';fn&&fn();},200);});return i;}
 function txt(parent,str,x,y,w,size,color='#fff',align='center'){const d=document.createElement('div');d.className='txt';d.innerHTML=str;d.style.cssText=`left:${x}px;top:${y}px;width:${w}px;font-size:${size}px;color:${color};text-align:${align}`;parent.appendChild(d);return d;}
 function bigBtn(parent,str,x,y,w,h,bg,fn,size=44){const d=document.createElement('div');d.className='bigbtn';d.innerHTML=str;d.style.cssText=`left:${x}px;top:${y}px;width:${w}px;height:${h}px;background:${bg};font-size:${size}px`;d.addEventListener('pointerdown',e=>{e.preventDefault();click();fn&&fn();});parent.appendChild(d);return d;}
 const rnd=(a,b)=>a+Math.random()*(b-a), ri=(a,b)=>Math.floor(rnd(a,b+1)), pick=a=>a[Math.floor(Math.random()*a.length)];
@@ -135,7 +138,7 @@ const countEl=document.createElement('div');countEl.id='count';stage.appendChild
 const toastEl=document.createElement('div');toastEl.id='toast';stage.appendChild(toastEl);
 function updateHud(showHud=true){
   hud.style.display=showHud?'flex':'none'; hud.style.top=(TOP-64)+'px';
-  hud.innerHTML=`<div class="pill">${T('JOINHAS','LIKES')} ${likes()}</div><div class="pill"><img src="assets/img/testosterona.webp" style="width:38px"> ${S.testosterone}</div><div class="pill">↻ ${S.continues}</div>`;
+  hud.innerHTML=`<div class="pill">${T('JOINHAS','LIKES')} ${likes()}</div><div class="pill" id="hud-testo-pill"><img src="assets/img/testosterona.webp" style="width:38px"> <span id="hud-testo">${S.testosterone}</span></div><div class="pill">↻ ${S.continues}</div>`;
 }
 /* splash */
 const sSplash=scr('splash','bg-splash.jpg');
@@ -149,7 +152,7 @@ function buildMenu(){
   img(sMenu,S.lang==='en'?'logo-desafios-en.webp':'logo-desafios.webp',52,TOP+10,616);
   img(sMenu,'logo-chuq.webp',179,TOP+225,362);
   img(sMenu,S.lang==='en'?'selo-macho-en.webp':'selo-macho.webp',540,TOP+330,150);
-  btnImg(sMenu,'btn-jogar.webp',160,TOP+400,400,()=>goMode());
+  btnImgDelay(sMenu,'btn-jogar.webp',160,TOP+400,400,()=>goMode());
   // botaozinho famoso: LIBERAR TUTO / TRAVAR TUTO (ordem do Rodrigo, padrao Crente Crush)
   const bt=bigBtn(sMenu,S.libera?T('TUDO LIBERADO!<br><span style="font-size:30px">TRAVAR TUTO</span>','ALL UNLOCKED!<br><span style="font-size:30px">LOCK ALL</span>')
                                :T('TUDO TRAVADO!<br><span style="font-size:30px">LIBERAR TUTO</span>','ALL LOCKED!<br><span style="font-size:30px">UNLOCK ALL</span>'),
@@ -165,72 +168,168 @@ function buildMenu(){
   btnImg(sMenu,'btn-config.webp',618,TOP+36,78,goConfig);
   if(S.lang==='en')txt(sMenu,'PLAY',260,TOP+452,200,40);
 }
+let menuIntroToken=0;
 function goMenu(){buildMenu();show('menu');playMusic('start');updateHud(true);
-  if(audioUnlocked){sfx('sounds/sfx_wind.mp3');setTimeout(()=>sfx('sounds/sfx_metal_heavy.mp3'),1170);setTimeout(()=>voice('hahaha'),1420);}}
+  // Intro original TelaInicialMobile 1037 (109 frames/60fps, tracks medidos do
+  // SWF): frames 1-60 a camera desce borrada pela torre inteira ate a porta de
+  // entrada do castelo na base; 61-70 logo/botoes entram; 71-85 Chuq estoura;
+  // 86-109 selo Macho Alpha escala. Botoes so respondem no fim (ButtonManager
+  // registrado no ultimo frame). Sons: dust f1, metalDown f70, hahaha f85.
+  const tk=++menuIntroToken;
+  const ov=document.createElement('div');ov.id='menu-intro';
+  ov.style.cssText='position:absolute;inset:0;z-index:70;overflow:hidden;background:linear-gradient(#f7e8a0,#aee3f5 40%,#7ec8e8 75%,#d9b380)';
+  const tower=document.createElement('img');tower.src='assets/img/torre-limpa.jpg?v=7';
+  const finalTop=LH-8369+300,startTop=finalTop+4676;
+  tower.style.cssText=`position:absolute;left:0;top:${startTop}px;width:720px;height:8369px`;
+  ov.appendChild(tower);
+  const mk=(src,x,y,w)=>{const i=document.createElement('img');i.src='assets/img/'+src;
+    i.style.cssText=`position:absolute;left:${x}px;top:${y}px;width:${w}px`;ov.appendChild(i);return i;};
+  const logo=mk(S.lang==='en'?'logo-desafios-en.webp':'logo-desafios.webp',-700,TOP+10,616);
+  const chuq=mk('logo-chuq.webp',179,TOP+225,362);chuq.style.transform='scale(0)';
+  const selo=mk(S.lang==='en'?'selo-macho-en.webp':'selo-macho.webp',540,TOP+330,150);selo.style.transform='scale(0)';
+  const jogar=mk('btn-jogar.webp',-560,TOP+400,400);
+  const loja=mk('btn-loja.webp',-400,BOT-120,270);
+  const face=mk('btn-face.webp',-400,BOT-120,270);
+  const conf=mk('btn-config.webp',820,TOP+36,78);
+  sMenu.appendChild(ov);
+  // progresso da descida medido frame a frame (y do filho 994 no SWF)
+  const track=[[1,0],[5,.138],[10,.296],[20,.564],[30,.768],[40,.908],[50,.985],[60,1],[109,1]];
+  const prog=f=>{for(let i=1;i<track.length;i++){if(f<=track[i][0]){
+    const[a,pa]=track[i-1],[b,pb]=track[i];return pa+(pb-pa)*(f-a)/(b-a);}}return 1;};
+  const t0=performance.now();
+  const step=now=>{
+    if(tk!==menuIntroToken||!ov.isConnected)return;
+    const f=1+(now-t0)/1000*60;
+    if(f>=110){ov.remove();return;}
+    const pr=prog(Math.min(f,109));
+    tower.style.top=(startTop+(finalTop-startTop)*pr)+'px';
+    tower.style.filter=f<58?`blur(${Math.min(7,(1-pr)*10)}px)`:'';
+    const slide=Math.max(0,Math.min(1,(f-60)/10)),se=1-Math.pow(1-slide,3);
+    logo.style.left=(-700+(52+700)*se)+'px';
+    jogar.style.left=(-560+(160+560)*se)+'px';
+    loja.style.left=(-400+(60+400)*se)+'px';
+    face.style.left=(-400+(390+400)*se)+'px';
+    conf.style.left=(820+(618-820)*se)+'px';
+    const pop=Math.max(0,Math.min(1,(f-70)/15));
+    chuq.style.transform=`scale(${pop<1?pop*1.15:1})`;
+    const sp=Math.max(0,Math.min(1,(f-85)/24));
+    selo.style.transform=`scale(${sp})`;
+    requestAnimationFrame(step);
+  };
+  requestAnimationFrame(step);
+  if(audioUnlocked){sfx('sounds/sfx_wind.mp3');setTimeout(()=>sfx('sounds/sfx_metal_heavy.mp3'),70/60*1000);setTimeout(()=>voice('hahaha'),85/60*1000);}}
 /* mode select */
 const sMode=scr('mode','bg-menu.jpg');
 function goMode(){
   sMode.innerHTML='';
   txt(sMode,T('DESAFIOS IMPOSSÍVEIS','IMPOSSIBLE CHALLENGES'),60,TOP+30,600,54,'#ffe600');
-  btnImg(sMode,'btn-modo1.webp',40,TOP+230,640,()=>goTower());
-  btnImg(sMode,'btn-modo2.webp',40,TOP+620,640,()=>goMode2());
+  btnImgDelay(sMode,'btn-modo1.webp',40,TOP+230,640,()=>goTower());
+  btnImgDelay(sMode,'btn-modo2.webp',40,TOP+620,640,()=>goMode2());
   txt(sMode,T('15 desafios na torre','15 tower challenges'),110,TOP+545,500,34);
   txt(sMode,tudoAberto()?T('10 desafios até arregar','10 endless challenges'):T('10 desafios até arregar<br>Precisa de 2 JOINHAS (você tem '+likes()+')','Needs 2 LIKES ('+likes()+'/2)'),110,TOP+920,500,34,tudoAberto()?'#fff':'#ffb347');
-  btnImg(sMode,'btn-voltar.webp',222,BOT-40,276,goMenu);
+  btnImgDelay(sMode,'btn-voltar.webp',222,BOT-40,276,goMenu);
   show('mode');playMusic('config');updateHud(true);
 }
 /* tower */
 const sTower=scr('tower');
 const WIN_Y=[5524.6,4947.15,4379.35,3810.4,3040.55,2462.05,1881.55,1295.3,539.25,-18.75,-607.75,-1362.7,-1924.6,-2513.05,-3268.25]; // window_1..15 y no sprite 1380
 const winTop=i=>Math.round((WIN_Y[i]+3926.55)*0.75)-8;
-let towerLastScroll=null,towerDragMoved=false;
+let towerLastScroll=null,towerDragMoved=false,towerUnlockPending=null,towerBusy=false,lastTowerTesto=null;
+function sheetLoop(parent,file,frames,cols,cw,ch,x,y,w,z){
+  const h=w*ch/cw,rows=Math.ceil(frames/cols),d=document.createElement('div');
+  d.style.cssText=`position:absolute;left:${x}px;top:${y}px;width:${w}px;height:${h}px;background-image:url(assets/img/${file});background-size:${w*cols}px ${h*rows}px;background-repeat:no-repeat;pointer-events:none;z-index:${z}`;
+  parent.appendChild(d);let f=0;
+  const iv=setInterval(()=>{if(!d.isConnected){clearInterval(iv);return;}f=(f+1)%frames;
+    d.style.backgroundPosition=`${-(f%cols)*w}px ${-Math.floor(f/cols)*h}px`;},1000/60);
+  return d;
+}
 function goTower(){
   sTower.innerHTML='';sTower.style.background='linear-gradient(#f7e8a0,#aee3f5 35%,#7ec8e8 70%,#d9b380)';show('tower');playMusic('choose');updateHud(true);
+  // 4.51 configureWindowsData: janela 1 nasce vista
+  if(towerOpen(GAMES[0],0)&&!S.viewed[GAMES[0].id]){S.viewed[GAMES[0].id]=1;save();}
   const sc=document.createElement('div');
   sc.id='tower-scroll';
-  sc.style.cssText='position:absolute;inset:0;overflow-y:auto;overflow-x:hidden;touch-action:none;scrollbar-width:none;-webkit-mask-image:linear-gradient(transparent 0,#000 128px,#000 calc(100% - 128px),transparent);mask-image:linear-gradient(transparent 0,#000 128px,#000 calc(100% - 128px),transparent)';
+  // sem fade embaixo: a porta de entrada na base tem que aparecer no fim da descida
+  sc.style.cssText='position:absolute;inset:0;overflow-y:auto;overflow-x:hidden;touch-action:none;scrollbar-width:none;-webkit-mask-image:linear-gradient(transparent 0,#000 128px);mask-image:linear-gradient(transparent 0,#000 128px)';
   const padTop=TOP+24,padBot=150;
   const topSpacer=document.createElement('div');topSpacer.style.height=padTop+'px';sc.appendChild(topSpacer);
   const inner=document.createElement('div');const H=8369;
-  inner.style.cssText=`position:relative;width:720px;height:${H}px;background:url(assets/img/torre-limpa.jpg?v=6) 0 0/720px ${H}px no-repeat`;
+  inner.style.cssText=`position:relative;width:720px;height:${H}px;background:url(assets/img/torre-limpa.jpg?v=7) 0 0/720px ${H}px no-repeat`;
   sc.appendChild(inner);
   const botSpacer=document.createElement('div');botSpacer.style.height=padBot+'px';sc.appendChild(botSpacer);
   sTower.appendChild(sc);
-  // placa "Mais Desafios em Breve?" no topo (sprite 1243)
-  img(inner,'torre-breve.webp',210,196,388);
+  // placa "Mais Desafios em Breve?" no topo (sprite 1243, frame por idioma)
+  img(inner,S.lang==='en'?'torre-breve-en.webp':'torre-breve.webp',210,196,388);
+  const winEls=[];
   GAMES.forEach((g,i)=>{
     const yT=winTop(i);
     const open=towerOpen(g,i);
-    const firstTime=open&&!S.viewed[g.id];
-    // janela original window_510 frame id+1 (aberta) / frame 1 (fechada) sobre o fundo
-    // limpo dos tiles, na geometria do sprite 1380: sem textura duplicada por baixo
-    const w=img(inner,open?`janela-full-${g.id}.webp`:'janela-fechada-full.webp',202,yT,324,'btn');
-    w.style.height='314px';w.style.zIndex=2;w.style.pointerEvents='auto';
+    const pending=towerUnlockPending===i;
+    // 4.51: desbloqueada mas nao vista (fora premium/libera e janela 1) fica
+    // fechada com cadeado + selo unlockedSign animado ate o toque abrir
+    const unviewed=open&&!S.viewed[g.id]&&i>0&&!tudoAberto();
+    const showClosed=!open||unviewed||pending;
+    const w=img(inner,showClosed?'janela-fechada-full.webp':`janela-full-${g.id}.webp`,202,yT,324,'btn');
+    w.style.height='314px';w.style.zIndex=2;w.style.pointerEvents='auto';w.dataset.win=i;
+    winEls[i]={w,g,open,unviewed};
     w.addEventListener('pointerup',()=>{
-      if(towerDragMoved)return;
-      if(!open)return arregoPopup(g,i);
-      click();
-      if(firstTime){S.viewed[g.id]=1;save();suppressClick=true;sfx('sounds/sfx_unlock_01.mp3');sfx('sounds/sfx_window_open.mp3');}
-      startGame(1,g);});
-    img(inner,'torre-ranking.webp',502,yT+68,119).style.zIndex=2;
-    if(!open)img(inner,'torre-locker.webp',258,yT+36,245).style.zIndex=3;
+      if(towerDragMoved||towerBusy)return;
+      if(!open){click();return arregoPopup(g,i);}
+      towerBusy=true;w.style.transform='scale(.96)';
+      if(unviewed){
+        // primeira abertura 4.51: openLock+openWindow, 1000ms, janela abre
+        suppressClick=true;sfx('sounds/sfx_unlock_01.mp3');sfx('sounds/sfx_window_open.mp3');
+        S.viewed[g.id]=1;save();
+        setTimeout(()=>{w.src=`assets/img/janela-full-${g.id}.webp`;
+          const lk=inner.querySelector(`[data-locker="${i}"]`);if(lk)lk.remove();
+          const sg=inner.querySelector(`[data-sign="${i}"]`);if(sg)sg.remove();},350);
+        setTimeout(()=>{towerBusy=false;w.style.transform='';startGame(1,g);},1000);
+      }else if(!S.viewed[g.id]){
+        // premium/libera nao vista: mesmos sons e 1000ms do AS3
+        suppressClick=true;sfx('sounds/sfx_unlock_01.mp3');sfx('sounds/sfx_window_open.mp3');
+        S.viewed[g.id]=1;save();
+        setTimeout(()=>{towerBusy=false;w.style.transform='';startGame(1,g);},1000);
+      }else{
+        // ja vista: inputFeedback + minigameIcone frame2 por 200ms
+        click();
+        setTimeout(()=>{towerBusy=false;w.style.transform='';startGame(1,g);},200);
+      }});
+    const rk=img(inner,'torre-ranking.webp',502,yT+68,119,'btn');rk.style.zIndex=2;rk.style.pointerEvents='auto';
+    rk.addEventListener('pointerup',()=>{if(towerDragMoved||towerBusy)return;click();goLeader(goTower);});
+    if(showClosed){
+      const lk=document.createElement('div');lk.dataset.locker=i;
+      lk.style.cssText=`position:absolute;left:258px;top:${yT}px;width:245px;height:291px;z-index:3;pointer-events:none`;
+      // placas reais lockerChuq/lockerTestosterone (1344/1346); a de joinhas
+      // so aparece se chuqsUnlock>0, como no AS3; numeros vivos sobre o x00
+      lk.innerHTML=`${g.chuq>0?`<img src="assets/img/torre-locker-chuq.webp?v=7" style="position:absolute;left:8px;top:118px;width:229px">
+        <div style="position:absolute;left:112px;top:142px;width:86px;height:36px;background:#4e3016;color:#fff;font-size:32px;display:flex;align-items:center;justify-content:center;text-shadow:2px 2px 0 #000">x${g.chuq}</div>`:''}
+        <img src="assets/img/torre-locker-testo.webp?v=7" style="position:absolute;left:8px;top:186px;width:229px">
+        <div style="position:absolute;left:112px;top:210px;width:86px;height:36px;background:#4e3016;color:#fff;font-size:28px;display:flex;align-items:center;justify-content:center;text-shadow:2px 2px 0 #000">x${g.testo}</div>`;
+      inner.appendChild(lk);
+      if(unviewed||pending){
+        const sg=sheetLoop(inner,'torre-unlocked-sheet.webp?v=7',101,10,245,292,241,yT-14,245,4);
+        sg.dataset.sign=i;
+      }
+    }
     const ev=S.eval[g.id]||0;
     const badge=document.createElement('div');
     badge.style.cssText=`position:absolute;left:330px;top:${yT+4}px;width:56px;height:40px;color:#fff;font-size:27px;display:flex;align-items:center;justify-content:center;text-shadow:2px 2px 0 #000;z-index:3;pointer-events:none`;
     badge.textContent=String(i+1).padStart(2,'0');inner.appendChild(badge);
     const plate=document.createElement('div');
     plate.style.cssText=`position:absolute;left:165px;top:${yT+318}px;width:390px;height:118px;background:#e9dec3;border:5px solid #8a7a55;border-radius:14px;box-shadow:0 5px 0 rgba(0,0,0,.35);z-index:2;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;pointer-events:none`;
+    const best=S.best[g.id]!=null?` \u00b7 ${S.best[g.id]}${g.type==='time'?'ms':'pts'}`:'';
     const req=!open?`<span style="color:#c00">${T('BLOQUEADO','LOCKED')}</span> \u00b7 <img src="assets/img/testosterona.webp" style="width:36px;display:inline-block;vertical-align:-8px"> ${g.testo} \u00b7 JOINHAS ${g.chuq}`
-      :ev?('\u2605'.repeat(Math.min(8,ev))+(ev>=8?' \u00b7 JOINHA!':'')):`<img src="assets/img/testosterona.webp" style="width:36px;display:inline-block;vertical-align:-8px"> ${g.testo} &nbsp;\u00b7&nbsp; JOINHAS ${g.chuq}`;
+      :ev?('\u2605'.repeat(Math.min(8,ev))+(ev>=8?' \u00b7 JOINHA!':'')+best):`<img src="assets/img/testosterona.webp" style="width:36px;display:inline-block;vertical-align:-8px"> ${g.testo} &nbsp;\u00b7&nbsp; JOINHAS ${g.chuq}`;
     const nm=T(g.name,g.en).toUpperCase();
-    plate.innerHTML=`<div style="font-size:${nm.length>14?27:36}px;color:#3a2410;line-height:1;white-space:nowrap">${nm}</div><div style="font-size:22px;color:#7a4d00;line-height:1.15;white-space:nowrap">${req}</div>`;
+    plate.innerHTML=`<div style="font-size:${nm.length>14?27:36}px;color:#3a2410;line-height:1;white-space:nowrap">${nm}</div><div style="font-size:${open?22:19}px;color:#7a4d00;line-height:1.15;white-space:nowrap">${req}</div>`;
     inner.appendChild(plate);
   });
   // arrasto vertical como o original (ChooseGameScreen: threshold, inercia /1.1),
-  // toque na janela so conta sem arrastar
+  // toque na janela so conta sem arrastar; durante pan/desbloqueio nao arrasta
   let drag=null,inertia=null;
   const scale=()=>innerWidth/720;
-  sc.addEventListener('pointerdown',e=>{drag={y:e.clientY,top:sc.scrollTop,moved:false,vel:0,lastY:e.clientY,lastT:performance.now()};towerDragMoved=false;
+  sc.addEventListener('pointerdown',e=>{if(towerBusy)return;
+    drag={y:e.clientY,top:sc.scrollTop,moved:false,vel:0,lastY:e.clientY,lastT:performance.now()};towerDragMoved=false;
     if(inertia)cancelAnimationFrame(inertia);});
   sc.addEventListener('pointermove',e=>{if(!drag)return;
     const dy=e.clientY-drag.y;
@@ -244,25 +343,81 @@ function goTower(){
       if(Math.abs(v)>3&&sc.isConnected)inertia=requestAnimationFrame(step);};inertia=requestAnimationFrame(step);}
     setTimeout(()=>{towerDragMoved=false;},60);};
   sc.addEventListener('pointerup',endDrag);sc.addEventListener('pointercancel',endDrag);
-  // entrada: primeira vez pan de 2s da janela 8 pra 1 (TweenLite Power2 easeInOut
-  // do AS3); depois volta onde estava (_lastY)
-  const finalTop=padTop+winTop(0)-(LH-560);
+  // Geometria original: getWindowY poe o topo da janela a WINDOW_Y_OFFSET=400
+  // do topo da tela. Na tela alta do 16e isso revela a porta de entrada do
+  // castelo na base no fim da descida (janela 1 + placa + porta + chao).
+  const topFor=i=>padTop+winTop(i)-400;
+  const animateScroll=(from,to,ms,ease,done)=>{
+    towerBusy=true;sc.scrollTop=from;const t0=performance.now();
+    const step=now=>{const t=Math.min(1,(now-t0)/ms);
+      sc.scrollTop=from+(to-from)*ease(t);
+      if(t<1&&sc.isConnected)requestAnimationFrame(step);
+      else{towerLastScroll=sc.scrollTop;towerBusy=false;done&&done();}};
+    requestAnimationFrame(step);};
   requestAnimationFrame(()=>{
-    if(towerLastScroll==null){
-      const from=padTop+winTop(7)-420,t0=performance.now();
-      const step=now=>{const t=Math.min(1,(now-t0)/2000),e=t<.5?2*t*t:1-Math.pow(-2*t+2,2)/2;
-        sc.scrollTop=from+(finalTop-from)*e;
-        if(t<1&&sc.isConnected&&!drag)requestAnimationFrame(step);else towerLastScroll=sc.scrollTop;};
-      requestAnimationFrame(step);
+    if(towerUnlockPending!=null){
+      // enxerto 4.26 scrollToMinigameAndUnlock: 1.5s Power1.easeIn ate a
+      // janela recem-desbloqueada, abre com openWindow+openLockByKey
+      const i=towerUnlockPending,g=GAMES[i];
+      const from=towerLastScroll!=null?towerLastScroll:topFor(0);
+      animateScroll(from,topFor(i),1500,t=>t*t,()=>{
+        const el=winEls[i];
+        if(el){el.w.src=`assets/img/janela-full-${g.id}.webp`;
+          const lk=inner.querySelector(`[data-locker="${i}"]`);if(lk)lk.remove();
+          const sg=inner.querySelector(`[data-sign="${i}"]`);if(sg)sg.remove();}
+        sfx('sounds/sfx_window_open.mp3');sfx('sounds/sfx_unlock_02.mp3');
+        S.viewed[g.id]=1;save();towerUnlockPending=null;
+      });
+    }else if(towerLastScroll==null){
+      // primeira entrada 4.51: pan 2s Power2.easeInOut janela 8 -> janela 1
+      animateScroll(topFor(7),topFor(0),2000,t=>t<.5?2*t*t:1-Math.pow(-2*t+2,2)/2);
     }else sc.scrollTop=towerLastScroll;
   });
+  // contagem animada de testosterona 4.51 updateNumberOfKeys: 2s linear,
+  // escala 1.5, do valor anterior ao atual ao voltar ganhando
+  if(lastTowerTesto!=null&&S.testosterone>lastTowerTesto){
+    const from=lastTowerTesto,to=S.testosterone,t0=performance.now();
+    const pill=document.getElementById('hud-testo-pill'),num=document.getElementById('hud-testo');
+    if(pill&&num){pill.style.transform='scale(1.5)';pill.style.transformOrigin='center';
+      const step=now=>{const t=Math.min(1,(now-t0)/2000);
+        num.textContent=Math.round(from+(to-from)*t);
+        if(t<1&&pill.isConnected)requestAnimationFrame(step);
+        else{pill.style.transform='';num.textContent=to;}};
+      requestAnimationFrame(step);}
+  }
+  lastTowerTesto=S.testosterone;
   const topBar=document.createElement('div');topBar.style.cssText=`position:absolute;left:0;right:0;top:0;height:${TOP+24}px;background:linear-gradient(rgba(0,0,0,.85),rgba(0,0,0,.55) 72%,transparent);z-index:40;transform:translateZ(0);pointer-events:none`;
   sTower.appendChild(topBar);
   const bar=document.createElement('div');bar.style.cssText=`position:absolute;left:0;right:0;bottom:0;height:118px;background:linear-gradient(transparent,rgba(0,0,0,.75));z-index:40;transform:translateZ(0);pointer-events:none`;
   sTower.appendChild(bar);
-  btnImg(sTower,'btn-voltar.webp',24,LH-108,220,goMode).style.zIndex=41;
-  const spin=btnImg(sTower,'btn-girar.webp',470,LH-108,226,goRoulette);spin.style.zIndex=41;
-  txt(sTower,T('ROLETA','WHEEL'),470,LH-140,226,28,'#ffe600').style.zIndex=41;
+  btnImgDelay(sTower,'btn-voltar.webp',24,LH-108,220,goMode).style.zIndex=41;
+  // roleta 4.51: botao so depois do 1o desafio jogado (isFirstGamePlayed)
+  if(S.best[GAMES[0].id]!=null){
+    const spin=btnImgDelay(sTower,'btn-girar.webp',470,LH-108,226,goRoulette);spin.style.zIndex=41;
+    txt(sTower,T('ROLETA','WHEEL'),470,LH-140,226,28,'#ffe600').style.zIndex=41;
+    if(!S.rouletteShown){
+      // popUp_callToWheel 1379: desce ate o frame 16, para, OK, sobe (30f)
+      S.rouletteShown=true;save();
+      setTimeout(()=>{
+        if(!sTower.classList.contains('on'))return;
+        const W=560,Hh=Math.round(W*692/560),cols=6,rows=5;
+        const d=document.createElement('div');d.id='callwheel';
+        d.style.cssText=`position:absolute;left:80px;top:${TOP+120}px;width:${W}px;height:${Hh}px;background-image:url(assets/img/torre-callwheel-sheet.webp?v=7);background-size:${W*cols}px ${Hh*rows}px;background-repeat:no-repeat;z-index:65`;
+        sTower.appendChild(d);let f=0;
+        const setF=n=>{d.style.backgroundPosition=`${-(n%cols)*W}px ${-Math.floor(n/cols)*Hh}px`;
+          d.style.top=(TOP+120-(15-Math.min(n,15))*46+(n>15?(n-15)*46:0))+'px';};
+        setF(0);
+        const iv=setInterval(()=>{if(!d.isConnected){clearInterval(iv);return;}
+          f++;setF(f);if(f>=15)clearInterval(iv);},1000/60);
+        const ok=document.createElement('div');
+        ok.style.cssText=`position:absolute;left:190px;bottom:38px;width:180px;height:76px;cursor:pointer;z-index:2`;
+        ok.addEventListener('pointerdown',e=>{e.preventDefault();click();ok.remove();
+          let f2=15;const iv2=setInterval(()=>{if(!d.isConnected){clearInterval(iv2);return;}
+            f2++;if(f2>=30){clearInterval(iv2);d.remove();return;}setF(f2);},1000/60);});
+        d.appendChild(ok);
+      },700);
+    }
+  }
 }
 /* mode2 select */
 const sMode2=scr('mode2','bg-splash.jpg');
@@ -274,6 +429,7 @@ function goMode2(){
     const open=mode2Open(g);
     const w=btnImg(sMode2,`win-${g.id}.webp`,x,y,200,()=>{
       if(!open){sfx('sounds/sfx_feedback_negative_short.mp3');
+        sheetLoop(sMode2,'torre-locktrack-sheet.webp?v=7',12,6,226,168,x-13,y+120,226,9);
         toast(likes()<2?T('VOCÊ NÃO TEM JOINHAS SUFICIENTES!<br>Precisa de 2 joinhas (nota máxima) ou LIBERAR TUTO.','You need 2 likes!')
           :T('TIRE NOTA NÍVEL 6+ NO MODO TORRE PRA ABRIR ESSA PORTA, FRANGOTE!','Get level 6+ in tower mode!'),3400);return;}
       startGame(2,g);});
@@ -316,7 +472,7 @@ function arregoPopup(g,i){
   const mk=(label,x,bg,fn)=>{const b=document.createElement('div');b.className='bigbtn';b.textContent=label;
     b.style.cssText=`position:relative;left:${x}px;top:24px;width:250px;height:96px;background:${bg};font-size:34px;display:inline-flex;margin:0 8px`;
     b.addEventListener('pointerdown',e=>{e.preventDefault();click();fn();});p.appendChild(b);return b;};
-  if(S.keys>0)mk(T('APELAR!','CHEAT!'),0,'#2a9d2a',()=>{S.keys--;S.unlocked[g.id]=1;save();sfx('sounds/sfx_key.mp3');sfx('sounds/sfx_unlock_01.mp3');p.remove();toast(T('APELÃO! Desafio aberto pra sempre.','CHEATER! Challenge open forever.'),2400);goTower();});
+  if(S.keys>0)mk(T('APELAR!','CHEAT!'),0,'#2a9d2a',()=>{S.keys--;S.unlocked[g.id]=1;save();p.remove();towerUnlockPending=i;goTower();});
   else mk(T('LOJA','STORE'),0,'#e67e00',()=>{p.remove();goStore();});
   mk(T('CANCELAR','CANCEL'),0,'#d22',()=>p.remove());
 }
@@ -405,7 +561,7 @@ function goRoulette(){
 }
 async function spinWheel(){
   if(spinning)return;spinning=true;
-  const prize=ri(0,5);
+  const prize=ri(0,5);const openBefore=GAMES.map((gg,ii)=>towerOpen(gg,ii));
   voice('AiParaFrases0'+ri(1,4));
   const spinSfx=loopSfx('sounds/SFX_WheelSpinning.mp3');
   // wheel overlay: cropped wheel art rotating
@@ -422,6 +578,8 @@ async function spinWheel(){
   else if(prize===1){msg=T('Frase Motivacional<br>do CHUQ NÓIA!','Motivational phrase!');motivVoice=voice('MotivationalChuq0'+ri(1,S.lang==='en'?5:6));}
   else{msg='';} // premio indice 3: original nao da nada, nao fala nada
   save();updateHud(true);
+  if(!tudoAberto()){const ni=GAMES.findIndex((gg,ii)=>!openBefore[ii]&&towerOpen(gg,ii));
+    if(ni>0)towerUnlockPending=ni;}
   const p=document.createElement('div');
   p.style.cssText=`position:absolute;left:90px;top:${TOP+230}px;width:540px;z-index:6;background:rgba(20,12,6,.95);border:6px solid #000;border-radius:26px;padding:34px 20px;text-align:center;color:#7CFC00;font-size:46px;text-shadow:3px 3px 0 #000;line-height:1.2`;
   if(msg){p.innerHTML=msg;sRoul.appendChild(p);
@@ -571,12 +729,15 @@ async function continueOffer(){
 }
 function evaluation(){
   const g=cur.g,avg=cur.total/g.steps;
+  const openBefore=GAMES.map((gg,ii)=>towerOpen(gg,ii));
   let ratio=g.type==='time'?(g.bad-avg)/(g.bad-g.good):(avg-g.good)/(g.bad-g.good);
   ratio=Math.max(0,Math.min(1,ratio));
   const level=Math.max(1,Math.floor(ratio*8)||1);
   const prev=S.eval[g.id]||0; if(level>prev)S.eval[g.id]=level;
   if(S.best[g.id]==null||(g.type==='time'?avg<S.best[g.id]:avg>S.best[g.id]))S.best[g.id]=Math.round(avg);
   const gain=[0,0,0,10,20,40,80,160][level-1];gainTesto(gain);save();
+  if(!tudoAberto()){const ni=GAMES.findIndex((gg,ii)=>!openBefore[ii]&&towerOpen(gg,ii));
+    if(ni>0)towerUnlockPending=ni;}
   // cone com lava + ponteiro subindo em 2s (video 06:30, EvaluationScreen.as)
   sPlay.innerHTML='';sPlay.style.backgroundImage="url(assets/img/rv-aval-fundo.jpg)";
   playMusic('eval');updateHud(false);
@@ -613,7 +774,7 @@ function evaluation(){
   txt(sPlay,S.lang==='en'?'I\'m coming, chicken!<br><span style="font-size:26px">'+prov[0]+' '+prov[1]+'</span>'
     :prov[0]+'<br><span style="font-size:26px">'+prov[1]+'</span>',60,BOT-440,600,36,'#6cf');
   btnImg(sPlay,'rv-aval-btn-ranking.webp',52,BOT-150,290,()=>goLeader(()=>evaluation()));
-  btnImg(sPlay,'rv-aval-btn-continuar.webp',378,BOT-150,290,goTower);
+  btnImgDelay(sPlay,'rv-aval-btn-continuar.webp',378,BOT-150,290,goTower);
   show('play');
 }
 function evaluation2(){
@@ -1069,6 +1230,6 @@ function playStep(g,step){
 fit();show('splash');musicName='start';
 setTimeout(()=>{goMenu();},1600);
 addEventListener('pointerdown',()=>{if(document.getElementById('scr-splash').classList.contains('on'))goMenu();});
-window.__chuq={goMenu,goMode,goTower,goMode2,goRoulette,goConfig,goStore,goLeader,startGame,byId,S,evaluation,retryScreen,infraction,countdown,feedback,get cur(){return cur},set cur(v){cur=v}};
+window.__chuq={goMenu,goMode,goTower,goMode2,goRoulette,goConfig,goStore,goLeader,startGame,byId,S,evaluation,retryScreen,infraction,countdown,feedback,get cur(){return cur},set cur(v){cur=v},get towerUnlockPending(){return towerUnlockPending},set towerUnlockPending(v){towerUnlockPending=v},set towerLastScroll(v){towerLastScroll=v}};
 </script>
 </body></html>
