@@ -106,7 +106,7 @@ let curScrId=null,curDepth=-1,navDepth=-1,navBackFn=null,navPrevId=null,playStat
 let navAnimating=false,suppressNavAnim=false,navAnims=[];
 function nav(depth,backFn,prevId){navDepth=depth;navBackFn=backFn;navPrevId=prevId;}
 function navCleanup(){navAnims.forEach(a=>{try{a.cancel();}catch(e){}});navAnims=[];
-  document.querySelectorAll('.scr').forEach(e=>{e.classList.remove('under','top');e.style.transform='';e.style.opacity='';});
+  document.querySelectorAll('.scr').forEach(e=>{e.classList.remove('under','top');e.style.transform='';e.style.opacity='';e.style.willChange='';});
   navAnimating=false;}
 function show(id){
   const prevId=curScrId,prevDepth=curDepth;
@@ -119,6 +119,7 @@ function show(id){
   const skip=suppressNavAnim;suppressNavAnim=false;
   if(skip||!prevEl||prevId===id||prevId==='splash'||id==='tower')return; // torre tem pan proprio, splash->menu tem intro
   navCleanup();
+  el.style.willChange='transform,opacity';prevEl.style.willChange='transform,opacity';
   const dir=navDepth>prevDepth?1:navDepth<prevDepth?-1:0;
   const dur=280,ease='cubic-bezier(.32,.72,.24,1)';
   navAnimating=true;
@@ -193,8 +194,10 @@ function updateHud(showHud=true){
   hud.innerHTML=`<div class="pill">👍 x${likes()}</div><div class="pill" id="hud-testo-pill"><img src="assets/img/testosterona.webp" style="width:38px"> <span id="hud-testo">x${S.testosterone}</span></div>`;
   if(onTower&&lastTowerTesto!=null&&lastTowerTesto!==S.testosterone){
     const el=document.getElementById('hud-testo'),from=lastTowerTesto,to=S.testosterone,t0=performance.now();
+    let shown=null;
     const tick=(now)=>{const t=Math.min(1,(now-t0)/900);
-      if(el.isConnected)el.textContent='x'+Math.round(from+(to-from)*t);
+      const v='x'+Math.round(from+(to-from)*t);
+      if(el.isConnected&&v!==shown){shown=v;el.textContent=v;}
       if(t<1)requestAnimationFrame(tick);};
     requestAnimationFrame(tick);
   }
@@ -231,11 +234,32 @@ function buildMenu(){
 let menuIntroToken=0;
 // Pre-carrega e decodifica a torre (720x8369) ja no splash: sem isso a
 // descida da intro comeca antes da imagem pintar e so aparece o ceu.
-const towerPreload=new Image();towerPreload.src='assets/img/torre-intro.jpg?v=8';
-const towerBlurPreload=new Image();towerBlurPreload.src='assets/img/torre-intro-blur.jpg?v=8';
-[towerPreload,towerBlurPreload].forEach(i=>{if(i.decode)i.decode().catch(()=>{});});
-['bg-menu.jpg','logo-desafios.webp','logo-desafios-en.webp','logo-chuq.webp','selo-macho.webp','selo-macho-en.webp','btn-jogar.webp','btn-loja.webp','btn-face.webp','btn-config.webp','testosterona.webp'].forEach(f=>{const i=new Image();i.src='assets/img/'+f;if(i.decode)i.decode().catch(()=>{});});
+const towerPreload=new Image();towerPreload.src='assets/img/torre-intro.jpg?v=10';
+const towerBlurPreload=new Image();towerBlurPreload.src='assets/img/torre-intro-blur.jpg?v=10';
+const menuPreloads=[towerPreload,towerBlurPreload];
+['bg-menu.jpg','logo-desafios.webp','logo-desafios-en.webp','logo-chuq.webp','selo-macho.webp','selo-macho-en.webp','btn-jogar.webp','btn-loja.webp','btn-face.webp','btn-config.webp','testosterona.webp'].forEach(f=>{const i=new Image();i.src='assets/img/'+f;menuPreloads.push(i);});
+// decode ANTES de animar: a descida so comeca com a torre ja decodificada
+// (decode vazando pra dentro da animacao era engasgo no meio/na chegada)
+const introReady=Promise.all(menuPreloads.map(i=>i.decode?i.decode().catch(()=>{}):Promise.resolve()));
+introReady.then(()=>{try{const c=document.createElement('canvas');c.width=390;c.height=844;
+  const x=c.getContext('2d');x.drawImage(towerPreload,0,101,540,1168,0,0,390,844);
+  x.drawImage(towerBlurPreload,0,50,270,584,0,0,390,844);}catch(e){}}); // aquece raster no splash
 if(document.fonts&&document.fonts.load)document.fonts.load('44px Komika').catch(()=>{});
+// Preload com referencia viva (sem isso o bitmap decodificado pode ser
+// despejado e decodifica de novo no meio do pan/animacao = engasgo).
+const keepPreload=[];
+function preloadImgs(list){return Promise.all(list.map(n=>{const i=new Image();i.src='assets/img/'+n;keepPreload.push(i);
+  return i.decode?i.decode().catch(()=>{}):Promise.resolve();}));}
+// Torre inteira decodificada ANTES do pan janela 8 -> porta: decodificar
+// janela/fundo conforme entra na tela era o travamento da descida da torre.
+let towerReady=null;
+function preloadTower(){if(!towerReady){const list=
+  ['torre-limpa-540.jpg?v=10','janela-fechada-full.webp','torre-ranking.webp','torre-breve.webp','torre-breve-en.webp',
+   'btn-voltar.webp','btn-girar.webp','torre-locker-chuq.webp?v=7','torre-locker-testo.webp?v=7',
+   ...GAMES.map(g=>`janela-full-${g.id}.webp`)];
+  // em lotes: decodificar tudo de uma vez travava o menu recem-chegado
+  towerReady=(async()=>{for(let i=0;i<list.length;i+=4)await preloadImgs(list.slice(i,i+4));})();}
+  return towerReady;}
 function goMenu(){nav(0,null,null);playState=null;buildMenu();show('menu');playMusic('start');updateHud(true);
   // Intro original TelaInicialMobile 1037 (109 frames/60fps, tracks medidos do
   // SWF): frames 1-60 a camera desce borrada pela torre inteira ate a porta de
@@ -252,21 +276,37 @@ function goMenu(){nav(0,null,null);playState=null;buildMenu();show('menu');playM
   // trecho visivel da descida (y 1700..8200 da torre) em 540px de largura,
   // desenhado num canvas do tamanho da tela: so a fatia visivel e pintada
   // por frame (sem camada gigante de 8369px, sem filter, sem layout)
-  const finalTop=LH-8369+300+1700,startTop=finalTop+4676;
-  const cv=document.createElement('canvas');cv.width=720;cv.height=LH;
+  // Camera (coords da torre 720x8369): desce E aproxima ate o enquadramento
+  // EXATO do menu estatico (bg-menu.jpg = recorte y7546..8368 em cover).
+  // Antes a descida terminava na torre inteira e a remocao do overlay
+  // trocava pro zoom da porta de uma vez: o salto/travamento na porta.
+  const cam0={x:0,y:1835,w:720,h:LH};
+  const cam1={x:(720-720*822/LH)/2,y:7546,w:720*822/LH,h:822};
+  const cv=document.createElement('canvas');
+  cv.width=320;cv.height=Math.round(LH*320/720); // backing menor que a tela: descida e borrada e a chegada cruza p/ bg nitido; menos pixel pintado por frame = descida linear
   cv.style.cssText='position:absolute;left:0;top:0;width:720px;height:'+LH+'px';
   ov.appendChild(cv);
-  const ctx=cv.getContext('2d');
-  const drawTower=(top,bop)=>{
-    const sy=(-top)/6500,sh=LH/6500;
-    if(towerPreload.complete&&towerPreload.naturalWidth)
-      ctx.drawImage(towerPreload,0,sy*4875,540,sh*4875,0,0,720,LH);
-    if(bop>0&&towerBlurPreload.complete&&towerBlurPreload.naturalWidth){
-      ctx.globalAlpha=bop;
-      ctx.drawImage(towerBlurPreload,0,sy*2438,270,sh*2438,0,0,720,LH);
+  const ctx=cv.getContext('2d',{alpha:false,desynchronized:true});
+  const drawTower=(pr,bop)=>{
+    const x=cam0.x+(cam1.x-cam0.x)*pr,y=cam0.y+(cam1.y-cam0.y)*pr,
+          w=cam0.w+(cam1.w-cam0.w)*pr,h=cam0.h+(cam1.h-cam0.h)*pr;
+    // um drawImage de tela cheia por frame sempre que possivel: com o borrado
+    // quase opaco por cima, desenhar o nitido embaixo e trabalho jogado fora
+    // (borrado solo vai com alpha 1, senao o frame anterior vaza como rastro)
+    const soloBlur=bop>=0.85;
+    if(!soloBlur&&towerPreload.complete&&towerPreload.naturalWidth)
+      ctx.drawImage(towerPreload,x*0.75,(y-1700)*0.75,w*0.75,h*0.75,0,0,cv.width,cv.height);
+    if(bop>0.02&&towerBlurPreload.complete&&towerBlurPreload.naturalWidth){
+      ctx.globalAlpha=soloBlur?1:bop;
+      ctx.drawImage(towerBlurPreload,x*0.375,(y-1700)*0.375,w*0.375,h*0.375,0,0,cv.width,cv.height);
       ctx.globalAlpha=1;}
   };
-  drawTower(startTop,1);
+  // fundo estatico identico ao menu, em crossfade so de nitidez DEPOIS que a
+  // camera para na porta (f60): entrar com a camera ainda andando gerava a
+  // porta fantasma dupla desalinhada na chegada (o "trava na porta")
+  const bgFade=document.createElement('div');
+  bgFade.style.cssText='position:absolute;inset:0;background:url(assets/img/bg-menu.jpg) center top/cover no-repeat;opacity:0;will-change:opacity';
+  ov.appendChild(bgFade);
   const mk=(src,x,y,w)=>{const i=document.createElement('img');i.src='assets/img/'+src;
     i.style.cssText=`position:absolute;left:${x}px;top:${y}px;width:${w}px;will-change:transform`;ov.appendChild(i);return i;};
   const logo=mk(S.lang==='en'?'logo-desafios-en.webp':'logo-desafios.webp',52,TOP+10,616);
@@ -276,41 +316,75 @@ function goMenu(){nav(0,null,null);playState=null;buildMenu();show('menu');playM
   const loja=mk('btn-loja.webp',60,BOT-120,270);
   const face=mk('btn-face.webp',390,BOT-120,270);
   const conf=mk('btn-config.webp',618,TOP+36,78);
-  const sliders=[[logo,-752],[jogar,-720],[loja,-460],[face,-790],[conf,202]];
+  // replica do botao LIBERAR/TRAVAR do menu estatico: entra com os botoes,
+  // sem aparecer de repente quando o overlay sai
+  const libera=document.createElement('div');libera.className='bigbtn';
+  libera.innerHTML=S.libera?T('TUDO LIBERADO!<br><span style="font-size:30px">TRAVAR TUTO</span>','ALL UNLOCKED!<br><span style="font-size:30px">LOCK ALL</span>')
+                           :T('TUDO TRAVADO!<br><span style="font-size:30px">LIBERAR TUTO</span>','ALL LOCKED!<br><span style="font-size:30px">UNLOCK ALL</span>');
+  libera.style.cssText=`left:150px;top:${BOT-330}px;width:420px;height:128px;background:${S.libera?'#2a9d2a':'#d22'};font-size:42px;flex-direction:column;gap:2px;will-change:transform`;
+  ov.appendChild(libera);
+  const sliders=[[logo,-752],[jogar,-720],[loja,-460],[face,-790],[conf,202],[libera,-620]];
   sliders.forEach(([el,off])=>el.style.transform=`translate3d(${off}px,0,0)`);
   sMenu.appendChild(ov);
   // progresso da descida medido frame a frame (y do filho 994 no SWF)
   const track=[[1,0],[5,.138],[10,.296],[20,.564],[30,.768],[40,.908],[50,.985],[60,1],[109,1]];
-  const prog=f=>{for(let i=1;i<track.length;i++){if(f<=track[i][0]){
-    const[a,pa]=track[i-1],[b,pb]=track[i];return pa+(pb-pa)*(f-a)/(b-a);}}return 1;};
-  const t0=performance.now();
+  // mesmos pontos medidos do SWF, interpolacao monotona cubica: velocidade
+  // continua entre os pontos (linear por trecho dava quina a cada ponto,
+  // principalmente f50-60 chegando na porta)
+  const slopes=track.slice(1).map((p,i)=>(p[1]-track[i][1])/(p[0]-track[i][0]));
+  const tang=track.map((p,i)=>{if(i===0)return slopes[0];if(i===track.length-1)return 0;
+    const a=slopes[i-1],b=slopes[i];return a*b<=0?0:2*a*b/(a+b);});
+  const prog=f=>{if(f<=1)return 0;if(f>=60)return 1;
+    for(let i=1;i<track.length;i++){if(f<=track[i][0]){
+      const[a,pa]=track[i-1],[b,pb]=track[i],h=b-a,t=(f-a)/h,t2=t*t,t3=t2*t;
+      return (2*t3-3*t2+1)*pa+(t3-2*t2+t)*h*tang[i-1]+(-2*t3+3*t2)*pb+(t3-t2)*h*tang[i];}}return 1;};
+  const clamp01=v=>Math.max(0,Math.min(1,v));
+  let t0=null,lastPr=-1,lastBgOp=-1,lastSe=-1,lastPop=-1,lastSelo=-1;
   const step=now=>{
     if(tk!==menuIntroToken||!ov.isConnected)return;
+    if(t0==null)t0=now;
     const f=1+(now-t0)/1000*60;
     if(f>=110){ov.remove();
-      // so depois da intro: pre-carrega o proximo passo (modo/torre) em idle
-      const idle=window.requestIdleCallback||(cb=>setTimeout(cb,300));
-      idle(()=>['btn-modo1.webp','btn-modo2.webp','btn-voltar.webp','janela-fechada-full.webp','btn-arregar.webp','btn-dalhe.webp'].forEach(n=>{const i=new Image();i.src='assets/img/'+n;}));
+      // torre decodifica ja (menu parado, fora de animacao): o pan dela nao
+      // pode decodificar janela/fundo no caminho. O resto vai em idle, em
+      // lotes pequenos, com referencia viva.
+      preloadTower();
+      const idle=window.requestIdleCallback||(cb=>setTimeout(cb,120));
+      const fila=['btn-modo1.webp','btn-modo2.webp','btn-arregar.webp','btn-dalhe.webp',
+        'rv-count-seq.webp','rv-count-pronto-en.webp','rv-count-valendo-en.webp','bg-splash.jpg','tela-config.jpg',
+        'rv-instr-fundo.jpg','rv-aval-fundo.jpg','rv-aval-totem.webp','rv-aval-ponteiro.webp','rv-aval-placa.webp',
+        ...MODE2.map(g=>`win-${g.id}.webp`),...[0,1,2,3].map(i=>`continue-${i}.webp`)];
+      const lote=()=>{preloadImgs(fila.splice(0,2));if(fila.length)idle(lote);};
+      idle(lote);
       return;}
     const pr=prog(Math.min(f,109));
-    if(f<63){const bop=Math.min(1,Math.max(0,(1-pr)*10/7)); // mesmo decaimento do blur original
-      drawTower(startTop+(finalTop-startTop)*pr,bop);}
-    if(f>58&&f<74){
-      const slide=Math.max(0,Math.min(1,(f-60)/10)),se=1-Math.pow(1-slide,3);
-      sliders.forEach(([el,off])=>el.style.transform=`translate3d(${off*(1-se)}px,0,0)`);
-    }
-    if(f>68&&f<88){
-      const pop=Math.max(0,Math.min(1,(f-70)/15));
-      chuq.style.transform=`scale(${pop<1?pop*1.15:1})`;
-    }
-    if(f>83){
-      const sp=Math.max(0,Math.min(1,(f-85)/24));
-      selo.style.transform=`scale(${sp})`;
-    }
+    // desenha TODO frame em que a camera anda, sem limiar: perto da porta o
+    // passo por frame e minusculo e o limiar antigo pulava frame e depois
+    // saltava de uma vez (animacao nao-linear bem na chegada)
+    if(pr!==lastPr){lastPr=pr;
+      const bop=Math.min(1,Math.max(0,(1-pr)*10/7)); // mesmo decaimento do blur original
+      drawTower(pr,bop);}
+    // style so quando o valor muda: escrever transform/opacity de 9 elementos
+    // a cada frame da descida forcava recalculo de estilo a toa
+    const bgOp=clamp01((f-60)/14);
+    if(bgOp!==lastBgOp){lastBgOp=bgOp;bgFade.style.opacity=bgOp.toFixed(3);}
+    // transforms calculados com clamp: frame perdido nao deixa elemento fora
+    // do lugar final (Chuq assentava em scale 1.10 e pulava)
+    const slide=clamp01((f-60)/10),se=1-Math.pow(1-slide,3);
+    if(se!==lastSe){lastSe=se;
+      sliders.forEach(([el,off])=>el.style.transform=`translate3d(${off*(1-se)}px,0,0)`);}
+    const pop=clamp01((f-70)/15);
+    const popU=pop<0.7?pop/0.7:(pop-0.7)/0.3,popE=popU*popU*(3-2*popU);
+    const popS=pop>=1?1:pop<0.7?1.15*popE:1.15-0.15*popE; // estoura 1.15 e assenta 1.0 continuo
+    if(popS!==lastPop){lastPop=popS;chuq.style.transform=`scale(${popS})`;}
+    const seloS=clamp01((f-85)/24);
+    if(seloS!==lastSelo){lastSelo=seloS;selo.style.transform=`scale(${seloS})`;}
     requestAnimationFrame(step);
   };
-  requestAnimationFrame(step);
-  if(audioUnlocked){sfx('sounds/sfx_wind.mp3');setTimeout(()=>sfx('sounds/sfx_metal_heavy.mp3'),70/60*1000);setTimeout(()=>voice('hahaha'),85/60*1000);}}
+  // relogio da intro so anda com as imagens decodificadas (teto 900ms)
+  Promise.race([introReady,wait(900)]).then(()=>{if(tk!==menuIntroToken||!ov.isConnected)return;
+    drawTower(0,1);requestAnimationFrame(step);
+    if(audioUnlocked){sfx('sounds/sfx_wind.mp3');setTimeout(()=>sfx('sounds/sfx_metal_heavy.mp3'),70/60*1000);setTimeout(()=>voice('hahaha'),85/60*1000);}});}
 /* mode select */
 const sMode=scr('mode','bg-menu.jpg');
 function goMode(){nav(1,goMenu,'menu');playState=null;
@@ -327,28 +401,41 @@ const WIN_Y=[5524.6,4947.15,4379.35,3810.4,3040.55,2462.05,1881.55,1295.3,539.25
 const winTop=i=>Math.round((WIN_Y[i]+3926.55)*0.75)-8;
 let towerLastScroll=null,towerDragMoved=false,towerUnlockPending=null,towerBusy=false;
 function sheetLoop(parent,file,frames,cols,cw,ch,x,y,w,z){
+  // folha movida por transform (compositor), nao background-position
+  // (repintava o elemento inteiro a cada frame = animacao travada)
   const h=w*ch/cw,rows=Math.ceil(frames/cols),d=document.createElement('div');
-  d.style.cssText=`position:absolute;left:${x}px;top:${y}px;width:${w}px;height:${h}px;background-image:url(assets/img/${file});background-size:${w*cols}px ${h*rows}px;background-repeat:no-repeat;pointer-events:none;z-index:${z}`;
-  parent.appendChild(d);let f=0;
-  const iv=setInterval(()=>{if(!d.isConnected){clearInterval(iv);return;}f=(f+1)%frames;
-    d.style.backgroundPosition=`${-(f%cols)*w}px ${-Math.floor(f/cols)*h}px`;},1000/60);
+  d.style.cssText=`position:absolute;left:${x}px;top:${y}px;width:${w}px;height:${h}px;overflow:hidden;pointer-events:none;z-index:${z}`;
+  const im=document.createElement('img');im.src='assets/img/'+file;
+  im.style.cssText=`position:absolute;left:0;top:0;width:${w*cols}px;height:${h*rows}px;will-change:transform`;
+  d.appendChild(im);parent.appendChild(d);let f=-1,t0=null;
+  const tick=now=>{if(!d.isConnected)return;
+    if(t0==null)t0=now;
+    const nf=Math.floor((now-t0)/1000*60)%frames;
+    if(nf!==f){f=nf;im.style.transform=`translate3d(${-(f%cols)*w}px,${-Math.floor(f/cols)*h}px,0)`;}
+    requestAnimationFrame(tick);};
+  requestAnimationFrame(tick);
   return d;
 }
-function goTower(){nav(2,goMode,'mode');playState=null;
+function goTower(){nav(2,goMode,'mode');playState=null;towerBusy=false;
   sTower.innerHTML='';sTower.style.background='linear-gradient(#f7e8a0,#aee3f5 35%,#7ec8e8 70%,#d9b380)';show('tower');playMusic('choose');updateHud(true);
   // 4.51 configureWindowsData: janela 1 nasce vista
   if(towerOpen(GAMES[0],0)&&!S.viewed[GAMES[0].id]){S.viewed[GAMES[0].id]=1;save();}
   const sc=document.createElement('div');
   sc.id='tower-scroll';
   // sem fade embaixo: a porta de entrada na base tem que aparecer no fim da descida
-  sc.style.cssText='position:absolute;inset:0;overflow-y:auto;overflow-x:hidden;touch-action:none;scrollbar-width:none;-webkit-mask-image:linear-gradient(transparent 0,#000 128px);mask-image:linear-gradient(transparent 0,#000 128px)';
+  sc.style.cssText='position:absolute;inset:0;overflow-y:auto;overflow-x:hidden;touch-action:none;scrollbar-width:none'; // sem mask: mask em scroller forca raster fora da tela a cada frame do pan
   const padTop=TOP+24,padBot=150;
   const topSpacer=document.createElement('div');topSpacer.style.height=padTop+'px';sc.appendChild(topSpacer);
   const inner=document.createElement('div');const H=8369;
-  inner.style.cssText=`position:relative;width:720px;height:${H}px;background:url(assets/img/torre-limpa.jpg?v=8) 0 0/720px ${H}px no-repeat`;
+  inner.style.cssText=`position:relative;width:720px;height:${H}px;background:url(assets/img/torre-limpa-540.jpg?v=10) 0 0/720px ${H}px no-repeat`;
   sc.appendChild(inner);
   const botSpacer=document.createElement('div');botSpacer.style.height=padBot+'px';sc.appendChild(botSpacer);
   sTower.appendChild(sc);
+  const topFor=i=>padTop+winTop(i)-400;
+  // posicao inicial ja no primeiro paint (antes pintava scroll 0 e saltava
+  // pra janela 8 quando o pan comecava)
+  sc.scrollTop=towerUnlockPending!=null?(towerLastScroll!=null?towerLastScroll:topFor(0))
+    :towerLastScroll==null?topFor(7):towerLastScroll;
   // placa "Mais Desafios em Breve?" no topo (sprite 1243, frame por idioma)
   img(inner,S.lang==='en'?'torre-breve-en.webp':'torre-breve.webp',210,196,388);
   const winEls=[];
@@ -432,30 +519,36 @@ function goTower(){nav(2,goMode,'mode');playState=null;
       drag.lastY=e.clientY;drag.lastT=now;}});
   const endDrag=()=>{if(!drag)return;const vel=drag.vel,moved=drag.moved;drag=null;
     towerLastScroll=sc.scrollTop;
-    if(moved&&Math.abs(vel)>4){let v=vel*2;const step=()=>{sc.scrollTop+=v;towerLastScroll=sc.scrollTop;v/=1.1;
+    if(moved&&Math.abs(vel)>4){let v=vel*2,last=null;const step=now=>{
+      if(last==null)last=now;const dt=Math.min(50,now-last);last=now;
+      sc.scrollTop+=v*dt/16.7;towerLastScroll=sc.scrollTop;
+      v*=Math.pow(1/1.1,dt/16.7); // decay /1.1 por tempo, nao por frame entregue
       if(Math.abs(v)>3&&sc.isConnected)inertia=requestAnimationFrame(step);};inertia=requestAnimationFrame(step);}
     setTimeout(()=>{towerDragMoved=false;},60);};
   sc.addEventListener('pointerup',endDrag);sc.addEventListener('pointercancel',endDrag);
   // Geometria original: getWindowY poe o topo da janela a WINDOW_Y_OFFSET=400
   // do topo da tela. Na tela alta do 16e isso revela a porta de entrada do
   // castelo na base no fim da descida (janela 1 + placa + porta + chao).
-  const topFor=i=>padTop+winTop(i)-400;
   const animateScroll=(from,to,ms,ease,done)=>{
-    towerBusy=true;sc.scrollTop=from;const t0=performance.now();
-    const step=now=>{const t=Math.min(1,(now-t0)/ms);
-      sc.scrollTop=from+(to-from)*ease(t);
-      if(t<1&&sc.isConnected)requestAnimationFrame(step);
+    towerBusy=true;sc.scrollTop=from;let t0=null;
+    const step=now=>{if(!sc.isConnected)return; // saiu no meio: nao grava posicao parcial nem mexe no busy da tela nova
+      if(t0==null)t0=now;
+      const t=Math.min(1,(now-t0)/ms);
+      sc.scrollTop=t>=1?to:from+(to-from)*ease(t); // assentamento exato no destino
+      if(t<1)requestAnimationFrame(step);
       else{towerLastScroll=sc.scrollTop;towerBusy=false;done&&done();}};
     requestAnimationFrame(step);};
-  requestAnimationFrame(()=>{
+  const startPan=()=>{
     if(towerUnlockPending!=null){
       // enxerto 4.26 scrollToMinigameAndUnlock: 1.5s Power1.easeIn ate a
       // janela recem-desbloqueada, abre com openWindow+openLockByKey
       const i=towerUnlockPending,g=GAMES[i];
       const from=towerLastScroll!=null?towerLastScroll:topFor(0);
+      const aberta=new Image();aberta.src=`assets/img/janela-full-${g.id}.webp`;
+      if(aberta.decode)aberta.decode().catch(()=>{}); // decodifica durante a rolagem, nao na chegada
       animateScroll(from,topFor(i),1500,t=>t*t,()=>{
         const el=winEls[i];
-        if(el){el.w.src=`assets/img/janela-full-${g.id}.webp`;
+        if(el){el.w.src=aberta.src;
           const lk=inner.querySelector(`[data-locker="${i}"]`);if(lk)lk.remove();
           const sg=inner.querySelector(`[data-sign="${i}"]`);if(sg)sg.remove();}
         sfx('sounds/sfx_window_open.mp3');sfx('sounds/sfx_unlock_02.mp3');
@@ -463,9 +556,18 @@ function goTower(){nav(2,goMode,'mode');playState=null;
       });
     }else if(towerLastScroll==null){
       // primeira entrada 4.51: pan 2s Power2.easeInOut janela 8 -> janela 1
-      animateScroll(topFor(7),topFor(0),2000,t=>t<.5?2*t*t:1-Math.pow(-2*t+2,2)/2);
+      animateScroll(topFor(7),topFor(0),2000,t=>t<.5?4*t*t*t:1-Math.pow(-2*t+2,3)/2); // Power2.easeInOut original (cubico)
     }else sc.scrollTop=towerLastScroll;
-  });
+  };
+  // pan so com a torre decodificada (teto 700ms): comecar a descer enquanto
+  // janela/fundo ainda decodificam era o engasgo no caminho ate a porta.
+  // Enquanto espera, a janela inicial ja esta pintada e travada p/ arrasto.
+  if(towerUnlockPending!=null||towerLastScroll==null){
+    towerBusy=true;
+    Promise.race([preloadTower(),wait(700)]).then(()=>{
+      if(!sc.isConnected)return;
+      requestAnimationFrame(()=>{if(sc.isConnected)startPan();});});
+  }else requestAnimationFrame(startPan);
   const topBar=document.createElement('div');topBar.style.cssText=`position:absolute;left:0;right:0;top:0;height:${TOP+24}px;background:linear-gradient(rgba(0,0,0,.85),rgba(0,0,0,.55) 72%,transparent);z-index:40;transform:translateZ(0);pointer-events:none`;
   sTower.appendChild(topBar);
   const bar=document.createElement('div');bar.style.cssText=`position:absolute;left:0;right:0;bottom:0;height:118px;background:linear-gradient(transparent,rgba(0,0,0,.75));z-index:40;transform:translateZ(0);pointer-events:none`;
@@ -482,18 +584,24 @@ function goTower(){nav(2,goMode,'mode');playState=null;
         if(!sTower.classList.contains('on'))return;
         const W=560,Hh=Math.round(W*692/560),cols=6,rows=5;
         const d=document.createElement('div');d.id='callwheel';
-        d.style.cssText=`position:absolute;left:80px;top:${TOP+120}px;width:${W}px;height:${Hh}px;background-image:url(assets/img/torre-callwheel-sheet.webp?v=7);background-size:${W*cols}px ${Hh*rows}px;background-repeat:no-repeat;z-index:65`;
-        sTower.appendChild(d);let f=0;
-        const setF=n=>{d.style.backgroundPosition=`${-(n%cols)*W}px ${-Math.floor(n/cols)*Hh}px`;
-          d.style.top=(TOP+120-(15-Math.min(n,15))*46+(n>15?(n-15)*46:0))+'px';};
+        d.style.cssText=`position:absolute;left:80px;top:${TOP+120}px;width:${W}px;height:${Hh}px;overflow:hidden;z-index:65;will-change:transform`;
+        const im=document.createElement('img');im.src='assets/img/torre-callwheel-sheet.webp?v=7';
+        im.style.cssText=`position:absolute;left:0;top:0;width:${W*cols}px;height:${Hh*rows}px;will-change:transform`;
+        d.appendChild(im);sTower.appendChild(d);let f=0;
+        const setF=n=>{im.style.transform=`translate3d(${-(n%cols)*W}px,${-Math.floor(n/cols)*Hh}px,0)`;
+          d.style.transform=`translate3d(0,${-(15-Math.min(n,15))*46+(n>15?(n-15)*46:0)}px,0)`;};
         setF(0);
-        const iv=setInterval(()=>{if(!d.isConnected){clearInterval(iv);return;}
-          f++;setF(f);if(f>=15)clearInterval(iv);},1000/60);
+        let cwT0=null;const cwTick=now=>{if(!d.isConnected)return;
+          if(cwT0==null)cwT0=now;f=Math.min(15,Math.floor((now-cwT0)/1000*60));setF(f);
+          if(f<15)requestAnimationFrame(cwTick);};
+        requestAnimationFrame(cwTick);
         const ok=document.createElement('div');
         ok.style.cssText=`position:absolute;left:190px;bottom:38px;width:180px;height:76px;cursor:pointer;z-index:2`;
         ok.addEventListener('pointerdown',e=>{e.preventDefault();click();ok.remove();
-          let f2=15;const iv2=setInterval(()=>{if(!d.isConnected){clearInterval(iv2);return;}
-            f2++;if(f2>=30){clearInterval(iv2);d.remove();return;}setF(f2);},1000/60);});
+          let cwT1=null;const cwTick2=now=>{if(!d.isConnected)return;
+            if(cwT1==null)cwT1=now;const f2=15+Math.floor((now-cwT1)/1000*60);
+            if(f2>=30){d.remove();return;}setF(f2);requestAnimationFrame(cwTick2);};
+          requestAnimationFrame(cwTick2);});
         d.appendChild(ok);
       },700);
     }
@@ -677,7 +785,7 @@ function feedback(kind){ // good|mean|poor — carimbo original 500ms
   return wait(500).then(()=>{if(tk===fbToken)fb.style.display='none';});
 }
 /* anima frames reais em sequencia (60fps da timeline, step = frames por troca) */
-function animSeq(el,name){el.src=`assets/img/${name}.webp?t=${Date.now()}`;return ()=>{};}
+function animSeq(el,name){el.src=`assets/img/${name}.webp`;return ()=>{};} // sem ?t=: cache-bust forcava re-decode da seq a cada uso
 async function countdown(){playState='game';navBackFn=null;
   // cena composta original frame a frame 720x1280, 60fps: ready frame 13, go frame 60
   const top=Math.max(TOP,Math.round((LH-1280)/2));
@@ -730,10 +838,16 @@ function sheetAnim(file,frames,cw,ch,y,maxW=430,maxH=275,xOff=0){
   if(H>maxH){H=maxH;W=H*cw/ch;}
   const rows=Math.ceil(frames/10);
   const d=document.createElement('div');
-  d.style.cssText=`position:absolute;left:${360-W/2+xOff}px;top:${y+(maxH-H)/2}px;width:${W}px;height:${H}px;background-image:url(assets/img/${file});background-size:${W*10}px ${H*rows}px;background-repeat:no-repeat;pointer-events:none`;
-  sPlay.appendChild(d);let f=0;
-  const iv=setInterval(()=>{if(!d.isConnected){clearInterval(iv);return;}f=(f+1)%frames;
-    d.style.backgroundPosition=`${-(f%10)*W}px ${-Math.floor(f/10)*H}px`;},1000/60);
+  d.style.cssText=`position:absolute;left:${360-W/2+xOff}px;top:${y+(maxH-H)/2}px;width:${W}px;height:${H}px;overflow:hidden;pointer-events:none`;
+  const im=document.createElement('img');im.src='assets/img/'+file;
+  im.style.cssText=`position:absolute;left:0;top:0;width:${W*10}px;height:${H*rows}px;will-change:transform`;
+  d.appendChild(im);sPlay.appendChild(d);let f=-1,t0=null;
+  const tick=now=>{if(!d.isConnected)return;
+    if(t0==null)t0=now;
+    const nf=Math.floor((now-t0)/1000*60)%frames;
+    if(nf!==f){f=nf;im.style.transform=`translate3d(${-(f%10)*W}px,${-Math.floor(f/10)*H}px,0)`;}
+    requestAnimationFrame(tick);};
+  requestAnimationFrame(tick);
 }
 function instrAnim(id,animY){
   if(id===7){img(sPlay,'rv-instr-anim-7.webp',170,animY+30,380);return;}
@@ -862,11 +976,11 @@ function evaluation(){nav(4,goTower,'tower');playState='eval';
   const chuqAv=img(sPlay,'rv-aval-chuq-seq.webp',110,TOP-10,500);chuqAv.style.display='none';
   // ponteiro: seta com o score, sobe do fundo ao nivel em 2s
   const ptr=document.createElement('div');
-  ptr.style.cssText=`position:absolute;left:38px;top:${TOP+880}px;width:190px;height:84px;z-index:5;transition:top 2s cubic-bezier(.2,.7,.3,1)`;
+  ptr.style.cssText=`position:absolute;left:38px;top:${TOP+880}px;width:190px;height:84px;z-index:5;transition:transform 2s cubic-bezier(.2,.7,.3,1);will-change:transform`;
   ptr.innerHTML=`<img src="assets/img/rv-aval-ponteiro.webp" style="position:absolute;inset:0;width:190px;height:84px">
     <div style="position:absolute;inset:0;display:flex;align-items:center;justify-content:center;padding-right:34px;font-family:Komika;font-size:44px;color:#ffe600;text-shadow:3px 3px 0 #000">${Math.round(avg)}</div>`;
   sPlay.appendChild(ptr);
-  requestAnimationFrame(()=>{ptr.style.top=(TOP+880-(level/8)*640)+'px';});
+  requestAnimationFrame(()=>requestAnimationFrame(()=>{ptr.style.transform=`translateY(${-(level/8)*640}px)`;}));
   for(let i=1;i<=level;i++)setTimeout(()=>{sfx('sounds/sfx_point_0'+i+'.mp3');if(i===6)sfx('sounds/sfx_feedback_positive_short.mp3');
     animSeq(luzEls[i],`rv-aval-luz-${i}-seq`);
     lvlIm.src=`assets/img/rv-aval-nivel-${S.lang}-${i}.webp`;lvlIm.style.display='block';},i*(2000/Math.max(level,1)));
@@ -1919,7 +2033,7 @@ function swipeSetup(g){
   g.el=document.getElementById('scr-'+curScrId);
   g.under=(navPrevId&&navPrevId!==curScrId)?document.getElementById('scr-'+navPrevId):null;
   if(g.under)g.under.classList.add('under');
-  g.el.classList.add('top');
+  g.el.classList.add('top');g.el.style.willChange='transform';if(g.under)g.under.style.willChange='transform';
   g.hudOp=hud.style.opacity;
 }
 function swipeApply(g,dx){
@@ -1940,8 +2054,8 @@ function swipeFinish(g,complete){
     {duration:dur,easing:'cubic-bezier(.32,.72,.24,1)',fill:'forwards'}));
   anims[0].onfinish=()=>{
     anims.forEach(a=>{try{a.cancel();}catch(e){}});
-    if(g.el){g.el.classList.remove('top');g.el.style.transform='';}
-    if(g.under){g.under.classList.remove('under');g.under.style.transform='';}
+    if(g.el){g.el.classList.remove('top');g.el.style.transform='';g.el.style.willChange='';}
+    if(g.under){g.under.classList.remove('under');g.under.style.transform='';g.under.style.willChange='';}
     hud.style.opacity=g.hudOp||'';
     navAnimating=false;
     setTimeout(()=>{towerDragMoved=false;},80);
@@ -1987,8 +2101,12 @@ addEventListener('pointercancel',swipeEnd,{capture:true});
 
 /* ---------- boot ---------- */
 fit();show('splash');musicName='start';
-setTimeout(()=>{goMenu();},1600);
-addEventListener('pointerdown',()=>{if(document.getElementById('scr-splash').classList.contains('on'))goMenu();});
+let bootDone=false;
+const bootMenu=()=>{if(bootDone)return;bootDone=true;goMenu();};
+setTimeout(bootMenu,1600);
+// toque no splash adianta o menu, mas o timer nao pode reiniciar a descida
+// da intro no meio (parecia travamento/salto na porta)
+addEventListener('pointerdown',()=>{if(document.getElementById('scr-splash').classList.contains('on'))bootMenu();});
 window.__chuq={goMenu,goMode,goTower,goMode2,goRoulette,goConfig,goStore,goLeader,startGame,byId,S,evaluation,retryScreen,infraction,countdown,feedback,get cur(){return cur},set cur(v){cur=v},get towerUnlockPending(){return towerUnlockPending},set towerUnlockPending(v){towerUnlockPending=v},set towerLastScroll(v){towerLastScroll=v},get curScr(){return curScrId},get playState(){return playState},get navBack(){return !!navBackFn}};
 </script>
 </body></html>
